@@ -837,11 +837,10 @@ function vPanel(){
   <div class="card" id="cov">
     <div class="ch"><h2><span class="bub c-or">${I('route')}</span>Cambios de rutas vigentes <small>· ${cov.length}</small></h2>
       <button class="btn sm primary" data-act="new-cob">${I('plus',16)}Registrar cambio de ruta</button></div>
-    ${cov.length?`<div class="tw"><table class="tbl"><thead><tr><th>Vendedor actual</th><th class="r">Capital</th><th>Recibió la ruta</th><th></th></tr></thead><tbody>
+    ${cov.length?`<div class="tw"><table class="tbl"><thead><tr><th>Vendedor actual</th><th class="r">Capital</th><th>Recibió la ruta</th></tr></thead><tbody>
     ${cov.map(c=>`<tr><td class="first">${who(rvById(c.recibeId))}</td>
       <td data-l="Capital" class="r"><span class="capital"><span class="money">${money(c.cupo)}</span><button class="btn sm" data-act="copy-cap" data-v="${c.cupo}" title="Copiar el capital">${I('copy',16)}Copiar</button></span></td>
-      <td data-l="Recibió la ruta" style="white-space:nowrap">${niceY(c.fechaEntrega)}</td>
-      <td class="acts"><button class="btn sm" data-act="chg-cob" data-id="${c.id}" title="Registrar a quién le entrega esta ruta">${I('swap',16)}Cambio de ruta</button> <button class="btn sm" data-act="edit-cob" data-id="${c.id}" title="Corregir quién entregó, quién recibió, el cupo o la fecha">${I('edit',16)}Corregir</button></td></tr>`).join('')}    </tbody></table></div>`:`<div class="cb">${empty('No hay cambios de ruta vigentes.','route','c-or')}</div>`}
+      <td data-l="Recibió la ruta" style="white-space:nowrap">${niceY(c.fechaEntrega)}</td></tr>`).join('')}    </tbody></table></div>`:`<div class="cb">${empty('No hay cambios de ruta vigentes.','route','c-or')}</div>`}
   </div>
 
   <div class="grid2">
@@ -861,7 +860,7 @@ function vPanel(){
     <div class="cb"><div class="scroll3">${cams.length?[...cams].reverse().map(m=>`<div class="mv">
       <span class="tag">${movTag(m)}</span>
       <div class="flow">${esc(rvName(m.de))} ${I('arrow',18)} ${esc(rvName(m.a))}${m.k==='cambio'?` <span class="mut small">(ruta de ${esc(rvName(m.tit))})</span>`:''}</div>
-      <span class="money">${money(m.cupo)}</span><button class="ib" data-act="edit-cob" data-id="${m.c.id}" data-k="${m.k}" title="Corregir" aria-label="Corregir">${I('edit',18)}</button></div>`).join(''):empty('No hay salidas ni regresos registrados para este día.','swap','c-bl')}</div></div>
+      <span class="money">${money(m.cupo)}</span></div>`).join(''):empty('No hay salidas ni regresos registrados para este día.','swap','c-bl')}</div></div>
   </div>`;
 }
 function onboarding(){
