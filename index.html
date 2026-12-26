@@ -142,6 +142,20 @@ table.tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:14px}
 .cupo-ed input{border:0;outline:0;width:110px;padding:7px 4px;text-align:right;font-weight:600;color:var(--tx);background:transparent;font-variant-numeric:tabular-nums}
 .cupo-ed.ok{border-color:#8cc39a;box-shadow:0 0 0 3px rgba(46,106,60,.12)}
 .money{font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+@media (min-width:861px){
+  .tbl.hist td.first,.tbl.hist td[data-l="Recibe"]{min-width:170px}
+  .hist .who{gap:8px} .hist .who small{white-space:nowrap}
+  .tbl.hist td,.tbl.hist th{padding-left:7px;padding-right:7px} .tbl.hist th{white-space:normal}
+  .tbl.hist td.arrowc{width:22px}
+  .tbl.hist .acts{white-space:normal;min-width:84px} .hist .acts .btn{margin-bottom:4px;white-space:normal;line-height:1.15}
+}
+.chip .tipo{color:var(--mut);font-weight:500;font-size:11.5px}
+.fuera3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px}
+.fuera3 h3{margin:0 0 6px;font-size:13.5px;font-weight:700;color:var(--p)} .fuera3 h3 small{color:var(--mut);font-weight:500}
+.fuera3 .fl{max-height:236px;overflow-y:auto;scrollbar-width:thin}
+.fuera3 .fr{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 0;border-top:1px solid var(--ln)}
+.fuera3 .fr b{display:block;font-weight:600;line-height:1.25} .fuera3 .fr small{color:var(--mut);font-size:12px}
+@media (max-width:1100px){.fuera3{grid-template-columns:1fr;gap:16px}}
 .capital{display:inline-flex;align-items:center;gap:10px}
 .xtra{font-size:12px;color:var(--pk);font-weight:600;white-space:nowrap}
 .pill{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:5px;font-size:12px;font-weight:600;white-space:nowrap;background:var(--pl);color:var(--p)}
@@ -533,10 +547,13 @@ async function loadOficial(msg){
 let _bajas=null;
 function bajas(){
   if(_bajas&&_bajas.dia===today())return _bajas.map;
-  const map=new Map(),t=today();
-  movimientos().forEach(m=>{if(m.fecha>t)return;map.delete(m.a);if(m.baja)map.set(m.de,m)});
-  _bajas={dia:t,map};return map;
+  const map=new Map(),aus=new Map(),t=today();
+  movimientos().forEach(m=>{if(m.fecha>t)return;map.delete(m.a);aus.delete(m.a);
+    if(m.baja)map.set(m.de,m);else if(m.src&&m.src.motivoFin)aus.set(m.de,m)});
+  _bajas={dia:t,map,aus};return map;
 }
+// suplente que entregó la ruta que cubría porque se fue de vacaciones, permiso, etc. (hasta que reciba ruta o lo dejen libre)
+const ausenciaDe=id=>{bajas();return rvById(id)?.tipo==='relevo'?_bajas.aus.get(id)||null:null};
 const bajaDe=id=>{const m=bajas().get(id);return m&&rvById(id)?.reingreso!==m.c.id?m:null};
 const enLista=r=>!!r&&r.activo&&!bajaDe(r.id);
 
@@ -694,34 +711,54 @@ function cobStatus(c){
   if(c.regresoPrevisto&&c.regresoPrevisto<t)return 'atrasada';
   return 'activa';
 }
-const MOTIVOS=['Vacaciones','Baja','Suspensión','Descanso','Permiso','Otros'];
+const MOTIVOS=['Vacaciones','Baja','Suspensión','Descanso','Permiso','Cambio de ruta','Otros'];
+const AUSENCIAS=['Vacaciones','Suspensión','Descanso','Permiso'];
 // el motivo es el del primer registro de la ruta (los cambios posteriores lo heredan)
 const raizCob=c=>{for(let i=0;c.origenId&&i<500;i++){const o=S.coberturas.find(x=>x.id===c.origenId);if(!o)break;c=o}return c};
 const motivoTxt=x=>{const c=raizCob(x);return c.motivo==='Otros'&&c.motivoDetalle?c.motivoDetalle:(c.motivo||'Vacaciones')};
 // rutas ajenas que un RV tiene a su cargo, y registro abierto donde entregó la suya
 const cargoDe=id=>S.coberturas.filter(c=>!c.fechaRegreso&&c.recibeId===id).sort(sortBy(c=>c.fechaEntrega+c.id));
-const fueraDe=id=>S.coberturas.find(c=>!c.fechaRegreso&&c.entregaId===id);
+// deSup: la ruta la entregó alguien que en ese momento era suplente (no era "su" ruta). Si después pasa a titular, ese registro ya no cuenta como suyo.
+// El registro indicado por id es anterior a esta marca.
+const deSup=c=>{const x=raizCob(c);return !!(x.deSup??x.id==='mxqm8siqwkykzh')};
+const esSuya=c=>!deSup(c)||rvById(c.entregaId)?.tipo==='relevo';
+const fueraDe=id=>S.coberturas.find(c=>!c.fechaRegreso&&c.entregaId===id&&c.recibeId!==id&&esSuya(c));
+// ¿quien entregó esta ruta queda libre? Lo decide la casilla "Dejar libre"; si no se tocó:
+// un suplente queda libre (salvo vacaciones, permiso, etc.) y un titular no, porque regresa a su ruta
+const libreAuto=(tipo,motivo)=>tipo==='relevo'&&!AUSENCIAS.includes(motivo);
+const quedaLibre=x=>{const c=raizCob(x);return typeof c.libera==='boolean'?c.libera:c.motivo!=='Baja'&&(rvById(c.entregaId)?.tipo==='relevo')&&(libreAuto('relevo',c.motivo))};
+const tipoTxt=r=>r&&r.tipo==='relevo'?'Suplente':'Titular';
 // titular que salió de baja entregando solo una ruta ajena: todavía falta entregar la suya
 const propiaPend=r=>!!r&&r.activo&&r.tipo!=='relevo'&&!fueraDe(r.id)&&!!bajaDe(r.id)&&bajaDe(r.id).k!=='salida';
 // rutas que un RV puede entregar: las que tiene a cargo y la propia (null)
 function rutasDe(id){
   const r=rvById(id),l=cargoDe(id);
-  if(propiaPend(r)||(enLista(r)&&!fueraDe(id)&&(r.tipo!=='relevo'||!l.length)))l.push(null);
+  if(propiaPend(r)||(enLista(r)&&(r.tipo==='relevo'?!l.length:!fueraDe(id))))l.push(null);
   return l;
 }
-const rutaDeTxt=c=>`ruta de ${rvName(c.entregaId)}${enLista(rvById(c.entregaId))?'':' (baja)'}`;
+const rutaDeTxt=c=>c.entregaId===c.recibeId?`ruta con capital de ${money(c.cupo)}`:`ruta de ${rvName(c.entregaId)}${enLista(rvById(c.entregaId))?'':' (baja)'}`;
 const CST={programada:['Programada','bl'],activa:['Fuera de ruta','or'],regresa:['Regreso registrado','pk'],atrasada:['Regreso pendiente','am'],finalizada:['Finalizada','gr']};
 const sortBy=f=>(a,b)=>String(f(a)).localeCompare(String(f(b)),'es',{numeric:true});
 const coverageOn=D=>S.coberturas.filter(c=>isActive(c,D)).sort(sortBy(c=>c.fechaEntrega+rvName(c.entregaId)));
+// disponibles: suplentes sin ruta y titulares que se dejaron libres
 function sinRuta(D){
-  const b=new Set();coverageOn(D).forEach(c=>{b.add(c.entregaId);b.add(c.recibeId)});
-  return S.rvs.filter(r=>enLista(r)&&r.tipo==='relevo'&&!b.has(r.id)).sort(sortBy(r=>r.nombre));
+  const cov=coverageOn(D),b=new Set(),lib=new Set();
+  cov.forEach(c=>{b.add(c.recibeId);if(c.entregaId!==c.recibeId&&esSuya(c)){if(quedaLibre(c))lib.add(c.entregaId);else b.add(c.entregaId)}});
+  return S.rvs.filter(r=>enLista(r)&&!b.has(r.id)&&(r.tipo==='relevo'?!ausenciaDe(r.id):lib.has(r.id))).sort(sortBy(r=>(r.tipo==='relevo'?'0':'1')+r.nombre));
 }
-function rvStatus(r,D){
-  const cov=coverageOn(D),v=cov.find(c=>c.entregaId===r.id),l=cov.filter(c=>c.recibeId===r.id),rutas=l.map(rutaDeTxt).join(' y la ');
+// fuera de ruta (no disponibles): vacaciones, permiso, suspensión…
+function fueraDeRuta(D){
+  return S.rvs.filter(r=>rvStatus(r,D).k==='vac').map(r=>{
+    const c=coverageOn(D).find(c=>c.entregaId===r.id&&c.recibeId!==r.id&&esSuya(c)&&!quedaLibre(c)),a=ausenciaDe(r.id);
+    return c?{r,motivo:motivoTxt(c)==='Baja'?'Reingresó':motivoTxt(c),desde:raizCob(c).fechaEntrega,id:raizCob(c).id}:{r,motivo:a.src.motivoFin,desde:a.fecha,id:a.src.id};
+  }).sort(sortBy(x=>x.desde+x.r.nombre));
+}function rvStatus(r,D){
+  const cov=coverageOn(D),vs=cov.filter(c=>c.entregaId===r.id&&c.recibeId!==r.id&&esSuya(c)),v=vs.find(c=>!quedaLibre(c))||vs[0],l=cov.filter(c=>c.recibeId===r.id),rutas=l.map(rutaDeTxt).join(' y la ');
   if(!enLista(r)){const b=bajaDe(r.id);return{k:'off',t:(b?`Baja desde el ${niceY(b.fecha)}`:'Quitado')+(l.length?` · falta entregar la ${rutas}`:'')+(propiaPend(r)?' · falta entregar su propia ruta':''),c:l.length||propiaPend(r)?'or':'mu'}}
-  if(l.length)return{k:'cub',t:v?`Cubre la ${rutas} · la suya la tiene ${rvName(v.recibeId)}`:r.tipo==='relevo'?`Cubre la ${rutas}`:`En ruta · también cubre la ${rutas}`,c:'bl'};
-  if(v)return{k:'vac',t:`${motivoTxt(v)} · lo cubre ${rvName(v.recibeId)}`,c:'or'};
+  if(l.length)return{k:'cub',t:v&&r.tipo!=='relevo'?`Cubre la ${rutas} · la suya la tiene ${rvName(v.recibeId)}`:r.tipo==='relevo'?`Cubre la ${rutas}`:`En ruta · también cubre la ${rutas}`,c:'bl'};
+  if(v&&quedaLibre(v)&&r.tipo!=='relevo')return{k:'libre',t:`Libre · su ruta la tiene ${rvName(v.recibeId)}`,c:'am'};
+  const a=ausenciaDe(r.id);if(a)return{k:'vac',t:`${a.src.motivoFin} desde el ${niceY(a.fecha)}`,c:'or'};
+  if(v&&!quedaLibre(v))return{k:'vac',t:`${motivoTxt(v)} · lo cubre ${rvName(v.recibeId)}`,c:'or'};
   return r.tipo==='relevo'?{k:'libre',t:'Disponible',c:'am'}:{k:'ruta',t:'En ruta',c:'gr'};
 }
 // todos los movimientos de ruta (como las filas del Excel "Cambio de ruta"): salidas, cambios de suplente y regresos.
@@ -730,8 +767,8 @@ function movimientos(){
   const out=[];
   S.coberturas.forEach(c=>{
     const o=c.origenId?S.coberturas.find(x=>x.id===c.origenId):null;
-    out.push({k:o?'cambio':'salida',fecha:c.fechaEntrega,de:o?o.recibeId:c.entregaId,a:c.recibeId,tit:c.entregaId,cupo:c.cupo,c,baja:o?o.motivoFin==='Baja':c.motivo==='Baja',ord:c.id+'a'});
-    if(c.fechaRegreso&&c.finMotivo!=='cambio')out.push({k:'regreso',fecha:c.fechaRegreso,de:c.recibeId,a:c.entregaId,tit:c.entregaId,cupo:c.cupo,c,baja:c.motivoFin==='Baja',ord:(c.regOrden||c.id)+'b'});
+    out.push({k:o?'cambio':'salida',fecha:c.fechaEntrega,de:o?o.recibeId:c.entregaId,a:c.recibeId,tit:c.entregaId,cupo:c.cupo,c,src:o,baja:o?o.motivoFin==='Baja':c.motivo==='Baja',ord:c.id+'a'});
+    if(c.fechaRegreso&&c.finMotivo!=='cambio'&&c.finMotivo!=='asignada')out.push({k:'regreso',fecha:c.fechaRegreso,de:c.recibeId,a:c.entregaId,tit:c.entregaId,cupo:c.cupo,c,src:c,baja:c.motivoFin==='Baja',ord:(c.regOrden||c.id)+'b'});
   });
   return out.sort((x,y)=>(x.fecha+x.ord).localeCompare(y.fecha+y.ord));
 }
@@ -741,12 +778,14 @@ function movStatus(m){
   const t=today();
   if(m.k==='regreso')return m.fecha>t?['Programado','bl','']:['Regresó a ruta','gr','fin'];
   if(m.fecha>t)return ['Programado','bl',''];
+  if(m.c.finMotivo==='asignada')return ['Quedó como titular','gr','fin'];
   return isActive(m.c,t)?['Vigente','or','act']:['Finalizado','gr','fin'];
 }
-const movTag=m=>m.baja?pill(I('userx',14)+'Baja de '+esc(rvName(m.de)),'or'):m.k==='salida'?pill(I('palm',14)+esc(motivoTxt(m.c)),'or'):m.k==='regreso'?pill(I('back',14)+'Regreso a ruta','gr'):pill(I('swap',14)+'Cambio de RV','bl');
+const movTag=m=>m.baja?pill(I('userx',14)+'Baja','or'):m.src&&m.src.motivoFin?pill(I('palm',14)+esc(m.src.motivoFin),'or'):m.k==='salida'?pill(I('palm',14)+esc(motivoTxt(m.c)),'or'):m.k==='regreso'?pill(I('back',14)+'Regreso a ruta','gr'):pill(I('swap',14)+'Cambio de RV','bl');
 // cualquier RV puede recibir ruta; solo se avisa si la MISMA ruta ya estaba entregada en esas fechas
 function conflicts(rec){
-  return S.coberturas.filter(c=>c.id!==rec.id&&c.id!==rec.origenId&&c.entregaId===rec.entregaId&&overlap(rec.fechaEntrega,rec.fechaRegreso,c.fechaEntrega,c.fechaRegreso))
+  if(rvById(rec.entregaId)?.tipo==='relevo')return []; // un suplente puede entregar varias veces
+  return S.coberturas.filter(c=>c.id!==rec.id&&c.id!==rec.origenId&&c.entregaId===rec.entregaId&&!deSup(c)&&overlap(rec.fechaEntrega,rec.fechaRegreso,c.fechaEntrega,c.fechaRegreso))
     .map(c=>`La ruta de <b>${esc(rvName(c.entregaId))}</b> ya la tuvo ${esc(rvName(c.recibeId))} en esas fechas (${nice(c.fechaEntrega)} – ${c.fechaRegreso?nice(c.fechaRegreso):'vigente'}).`);
 }// pedidos especiales
 // un pedido especial está vigente desde la fecha sugerido hasta la fecha de entrega (inclusive); después sale solo
@@ -760,10 +799,11 @@ function pedStatus(p){
 const PST={vigente:['Vigente','pk'],proximo:['Próximo','bl'],vencido:['Venció · cerrar','am'],finalizado:['Finalizado','gr']};
 const pedActive=(p,D)=>(!pedStart(p)||pedStart(p)<=D)&&(!p.fechaEntrega||D<=p.fechaEntrega)&&(!p.finalizado||D<p.finalizado);
 const pedidosOn=D=>S.pedidos.filter(p=>pedActive(p,D)).sort(sortBy(p=>rvName(p.rvId)));
-const holderOn=(rvId,D)=>{const c=coverageOn(D).find(c=>c.entregaId===rvId);return c?c.recibeId:null};
+const holderOn=(rvId,D)=>{const c=rvById(rvId)?.tipo==='relevo'?null:coverageOn(D).find(c=>c.entregaId===rvId&&esSuya(c));return c?c.recibeId:null};
 
 /* ============ componentes ============ */
 const who=(r,sub)=>{r=r||{nombre:'(sin nombre)'};return `<div class="who"><span class="av" style="background:${avColor(r.nombre)}">${esc(initials(r.nombre))}</span><div><b>${esc(r.nombre)}</b>${sub!==undefined?`<small>${sub}</small>`:(r.ruta||r.codigo)?`<small>${esc([r.codigo,r.ruta&&('Ruta '+r.ruta)].filter(Boolean).join(' · '))}</small>`:''}</div></div>`};
+const whoT=id=>{const r=rvById(id);return who(r,r?esc([r.codigo,tipoTxt(r)].filter(Boolean).join(' · ')):undefined)};
 const pill=(t,c)=>`<span class="pill ${c||''}">${t}</span>`;
 const empty=(t,ic='palm',c='c-p')=>`<div class="empty"><div class="bub ${c}">${I(ic,26)}</div>${t}</div>`;
 const fld=(label,inner,hint)=>`<label class="fld"><span>${label}</span>${inner}${hint?`<small>${hint}</small>`:''}</label>`;
@@ -783,6 +823,7 @@ function vPanel(){
   const D=today();
   if(!S.rvs.length&&!S.coberturas.length)return onboarding();
   const cov=coverageOn(D),libres=sinRuta(D),peds=pedidosOn(D),cams=cambiosOn(D);
+  const fuera=fueraDeRuta(D),deBaja=S.rvs.filter(r=>bajaDe(r.id)).map(r=>({r,desde:bajaDe(r.id).fecha})).sort((a,b)=>b.desde.localeCompare(a.desde));
   const pVenc=[];
   return `
   <section class="hero">
@@ -807,13 +848,18 @@ function vPanel(){
 
   <div class="grid2">
     <div class="card" id="libres">
-      <div class="ch"><h2><span class="bub c-am">${I('user')}</span>RV suplentes disponibles <small>· ${libres.length}</small></h2><button class="btn sm" data-act="new-rv" data-tipo="relevo">${I('plus',16)}RV Suplente</button></div>
-      <div class="cb">${libres.length?`<div class="chips">${libres.map(r=>`<button class="chip" data-act="new-cob" data-recibe="${r.id}" title="Asignar a una ruta"><span class="av" style="background:${avColor(r.nombre)}">${esc(initials(r.nombre))}</span>${esc(r.nombre)}</button>`).join('')}</div><p class="mut small" style="margin:12px 0 0">Toca un RV suplente para asignarle una ruta.</p>`:empty('Todos los RV suplentes tienen ruta asignada.','user','c-am')}</div>
+      <div class="ch"><h2><span class="bub c-am">${I('user')}</span>RV disponibles <small>· ${libres.length}</small></h2><button class="btn sm" data-act="new-rv" data-tipo="relevo">${I('plus',16)}RV Suplente</button></div>
+      <div class="cb">${libres.length?`<div class="chips">${libres.map(r=>`<button class="chip" data-act="new-cob" data-recibe="${r.id}" title="Asignar a una ruta"><span class="av" style="background:${avColor(r.nombre)}">${esc(initials(r.nombre))}</span>${esc(r.nombre)}<small class="tipo">${tipoTxt(r)}</small></button>`).join('')}</div><p class="mut small" style="margin:12px 0 0">Toca un RV para asignarle una ruta.</p>`:empty('No hay RV disponibles en este momento.','user','c-am')}</div>
     </div>
     <div class="card" id="peds">
       <div class="ch"><h2><span class="bub c-pk">${I('gift')}</span>Pedidos especiales vigentes</h2><button class="btn sm" data-act="new-ped">${I('plus',16)}Nuevo</button></div>
       <div class="cb">${peds.length?peds.map(p=>{const h=holderOn(p.rvId,D);return `<div class="mv"><div class="flow" style="font-weight:700">${who(rvById(p.rvId),h?`Fuera de ruta · lo trabaja <b>${esc(rvName(h))}</b>`:esc(p.notas||'')||undefined)}</div><div style="text-align:right"><span class="money">${money(p.monto)}</span><div class="mut small">${p.fechaEntrega?'Entrega: '+niceY(p.fechaEntrega):'Sin fecha de entrega'}</div></div></div>`}).join(''):empty('No hay pedidos especiales vigentes.','gift','c-pk')}</div>
     </div>
+  </div>
+
+  <div class="card" id="fuera">
+    <div class="ch"><h2><span class="bub c-or">${I('palm')}</span>RV fuera de ruta <small>· ${fuera.length+deBaja.length}</small></h2></div>
+    <div class="cb fuera3">${[['Vacaciones',fuera.filter(x=>x.motivo==='Vacaciones')],['Otros motivos',fuera.filter(x=>x.motivo!=='Vacaciones')],['De baja',deBaja]].map(([t,l],i)=>`<section><h3>${t} <small>· ${l.length}</small></h3>${l.length?`<div class="fl">${l.map(x=>`<div class="fr"><div><b>${esc(x.r.nombre)}</b><small>${tipoTxt(x.r)}${i===1?' · '+esc(x.motivo):''} · desde ${niceY(x.desde)}</small></div>${i<2?`<button class="btn sm" data-act="dejar-libre" data-id="${x.id}" data-rv="${x.r.id}" title="Pasarlo a RV disponibles">Dejar libre</button>`:''}</div>`).join('')}</div>`:'<p class="mut small" style="margin:6px 0">Nadie por ahora.</p>'}</section>`).join('')}</div>
   </div>
 
   <div class="card" id="cams">
@@ -855,12 +901,13 @@ function vCob(){
 function cobList(){
   const l=cobFiltered();
   if(!l.length)return empty('No hay cambios de ruta en esta vista.','route','c-bl');
-  return `<div class="tw"><table class="tbl"><thead><tr><th>RV entrega</th><th></th><th>RV recibe</th><th class="r">Cupo autorizado</th><th>Fecha de cambio</th><th>Movimiento</th><th>Estado</th><th></th></tr></thead><tbody>
+  return `<div class="tw"><table class="tbl hist"><thead><tr><th>RV entrega</th><th></th><th>RV recibe</th><th class="r">Cupo autorizado</th><th>Fecha de cambio</th><th>Movimiento</th><th>Estado</th><th></th></tr></thead><tbody>
   ${l.map(m=>{const [sl,sc,cls]=movStatus(m),c=m.c;
    const acts=m.k==='regreso'
      ?`<button class="ib" data-act="undo-ret" data-id="${c.id}" title="Deshacer este regreso">${I('undo',18)}</button>`
+     :c.finMotivo==='asignada'?`<button class="ib" data-act="undo-asig" data-id="${c.id}" title="Deshacer: vuelve a ser suplente">${I('undo',18)}</button>`
      :`${cls==='act'?`<button class="btn sm" data-act="chg-cob" data-id="${c.id}" title="Registrar cambio de ruta de esta ruta">${I('swap',16)}Cambio de ruta</button>`:''}<button class="ib" data-act="edit-cob" data-id="${c.id}" title="Editar">${I('edit',18)}</button><button class="ib del" data-act="del-cob" data-id="${c.id}" title="Eliminar">${I('trash',18)}</button>`;
-   return `<tr class="${cls}"><td class="first">${who(rvById(m.de))}</td><td class="arrowc">${I('arrow')}</td><td data-l="Recibe">${who(rvById(m.a))}</td>
+   return `<tr class="${cls}"><td class="first">${whoT(m.de)}</td><td class="arrowc">${I('arrow')}</td><td data-l="Recibe">${whoT(m.a)}</td>
    <td data-l="Cupo" class="r"><span class="money">${money(m.cupo)}</span></td>
    <td data-l="Fecha de cambio">${niceY(m.fecha)}</td>
    <td data-l="Movimiento">${movTag(m)}${m.k==='cambio'?`<div class="mut small" style="margin-top:4px">Ruta de ${esc(rvName(m.tit))}</div>`:''}</td>
@@ -960,21 +1007,21 @@ function ensureRv(name,tipo,cupo,created){
   if(r)return r;
   r={id:uid(),nombre:n,codigo:'',ruta:'',tipo,cupo:num(cupo)||0,telefono:'',activo:true,notas:''};created.push(r);return r;
 }
-const relevoChips=(D,excl)=>{const l=sinRuta(D).filter(r=>r.id!==excl);return l.length?`<div class="chips" style="margin:-6px 0 14px">${l.map(r=>`<button type="button" class="chip" data-fill="recibe" data-val="${esc(r.nombre)}"><span class="av" style="background:${avColor(r.nombre)}">${esc(initials(r.nombre))}</span>${esc(r.nombre)}</button>`).join('')}</div>`:`<div class="hint" style="color:var(--mut)">No hay RV suplentes disponibles para esa fecha.</div>`};
+const relevoChips=(D,excl)=>{const l=sinRuta(D).filter(r=>r.id!==excl);return l.length?`<div class="chips" style="margin:-6px 0 14px">${l.map(r=>`<button type="button" class="chip" data-fill="recibe" data-val="${esc(r.nombre)}"><span class="av" style="background:${avColor(r.nombre)}">${esc(initials(r.nombre))}</span>${esc(r.nombre)}<small class="tipo">${tipoTxt(r)}</small></button>`).join('')}</div>`:`<div class="hint" style="color:var(--mut)">No hay RV disponibles para esa fecha.</div>`};
 // "RV que entrega": cualquier RV de la lista (y quien esté de baja pero aún tenga una ruta a su cargo)
 function entregaOptions(){
   const t=today();
-  return S.rvs.filter(r=>enLista(r)||rutasDe(r.id).length).map(r=>{const l=cargoDe(r.id),f=fueraDe(r.id);
+  return S.rvs.filter(r=>enLista(r)||rutasDe(r.id).length).map(r=>{const l=cargoDe(r.id),f=r.tipo==='relevo'?null:fueraDe(r.id),k=rvStatus(r,t).k;
     return {n:r.nombre,cod:r.codigo,cupo:l.length?l[0].cupo:f?f.cupo:r.cupo,l:(r.tipo==='relevo'?'RV Suplente · ':'Titular · ')+rvStatus(r,t).t,
-      o:l.length?0:r.tipo!=='relevo'&&!f?1:f?2:3}})
-    .map(x=>({...x,g:['Tienen una ruta a su cargo','RV titulares en ruta','Fuera de ruta','RV suplentes disponibles'][x.o]}))
+      o:l.length||k==='off'?0:k==='ruta'?1:k==='vac'?2:3}})
+    .map(x=>({...x,g:['Tienen una ruta a su cargo','RV titulares en ruta','Fuera de ruta','RV disponibles'][x.o]}))
     .sort((a,b)=>a.o-b.o||a.n.localeCompare(b.n,'es'));
 }
 // "RV que recibe": cualquier RV de la lista, titular o suplente (nunca quien está de baja o quitado)
 function recibeOptions(D,excl){
   const libres=new Set(sinRuta(D).map(r=>r.id)),no=new Set(excl||[]);
-  return S.rvs.filter(r=>enLista(r)&&!no.has(r.id)).map(r=>({n:r.nombre,cod:r.codigo,cupo:r.cupo,l:rvStatus(r,D).t,o:libres.has(r.id)?0:r.tipo==='relevo'?1:2}))
-    .map(x=>({...x,g:['RV suplentes disponibles','Otros RV suplentes','RV titulares'][x.o]}))
+  return S.rvs.filter(r=>enLista(r)&&!no.has(r.id)).map(r=>({n:r.nombre,cod:r.codigo,cupo:r.cupo,l:tipoTxt(r)+' · '+rvStatus(r,D).t,o:libres.has(r.id)?0:r.tipo==='relevo'?1:2}))
+    .map(x=>({...x,g:['RV disponibles','Otros RV suplentes','RV titulares'][x.o]}))
     .sort((a,b)=>a.o-b.o||a.n.localeCompare(b.n,'es'));
 }const allRvOptions=()=>S.rvs.filter(enLista).map(r=>({n:r.nombre,cod:r.codigo,cupo:r.cupo,l:r.tipo==='relevo'?'RV Suplente':'Titular'})).sort((a,b)=>a.n.localeCompare(b.n,'es'));
 // lista de sugerencias propia (funciona igual en computadora y teléfono)
@@ -1014,6 +1061,15 @@ function attachSuggest(input,getOpts){
 const motivoOpts=(sel,det)=>`<span class="flabel">Motivo</span><div class="opts">${MOTIVOS.map(m=>`<label><input type="radio" name="motivo" value="${m}" ${m===(sel||'Vacaciones')?'checked':''}><span>${m}</span></label>`).join('')}</div>
   <div class="fld" id="mot-det" ${sel==='Otros'?'':'hidden'}><input name="motivoDetalle" value="${esc(det||'')}" placeholder="Especifica el motivo (opcional)"></div>`;
 
+/* un suplente se queda con la ruta: pasa a titular con ese cupo y el cambio deja de estar vigente.
+   Si el titular anterior sigue en la lista, queda como suplente disponible. Modifica el registro c y agrega los RV a "cambios". */
+function asignarTitular(c,r,tit,cambios){
+  const pon=(x,d)=>{const i=cambios.findIndex(y=>y.id===x.id);if(i>=0)cambios[i]={...cambios[i],...d};else cambios.push({...x,...d})};
+  c.fechaRegreso=c.fechaEntrega>today()?c.fechaEntrega:(S.coberturas.some(x=>x.id===c.id)?today():c.fechaEntrega);
+  c.finMotivo='asignada';c.regOrden=uid();c.asigTit='';
+  pon(r,{tipo:'titular',cupo:c.cupo||r.cupo});
+  if(tit&&enLista(tit)&&tit.tipo!=='relevo'&&raizCob(c).motivo!=='Baja'){pon(tit,{tipo:'relevo'});c.asigTit=tit.id}
+}
 function formCob(c,preset={}){
   const isNew=!c;
   c=c||{id:uid(),entregaId:preset.entregaId||'',recibeId:preset.recibeId||'',cupo:'',motivo:'Vacaciones',motivoDetalle:'',fechaEntrega:UI.date,regresoPrevisto:'',fechaRegreso:'',notas:'',finMotivo:'',origenId:''};
@@ -1032,7 +1088,10 @@ function formCob(c,preset={}){
     <div id="chips-rec"></div>
     ${fld('Cupo autorizado ('+esc(cfg().moneda||'Q')+')',`<input name="cupo" type="number" step="0.01" min="0" inputmode="decimal" value="${cupo}" placeholder="0.00">`)}
     <div id="motbox" ${enCadena?'hidden':''}>${motivoOpts(c.motivo,c.motivoDetalle)}</div>
-    <div id="finbox" hidden><span class="flabel">Motivo</span><div class="opts">${[['','Cambio de ruta'],['Baja','Baja']].map(([v,l])=>`<label><input type="radio" name="motivoFin" value="${v}" ${v?'':'checked'}><span>${l}</span></label>`).join('')}</div></div>
+    <div id="finbox" hidden><span class="flabel">Motivo</span><div class="opts">${[['','Cambio de ruta'],...AUSENCIAS.map(x=>[x,x]),['Baja','Baja']].map(([v,l])=>`<label ${AUSENCIAS.includes(v)?'data-aus':''}><input type="radio" name="motivoFin" value="${v}" ${v?'':'checked'}><span>${l}</span></label>`).join('')}</div></div>
+    <label class="chk" id="libbox" hidden><input type="checkbox" name="libera"><span></span></label>
+    <label class="chk" id="defbox" hidden><input type="checkbox" name="definitiva"><span></span></label>
+    <div class="hint" id="h-def"></div>
     <div class="hint" id="h-baja" style="color:var(--rd)"></div>
     <label class="fld"><span>Fecha de cambio de ruta</span><input type="date" name="fechaEntrega" required value="${c.fechaEntrega}"></label>
     ${!isNew?fld('Fecha de regreso',`<input type="date" name="fechaRegreso" value="${c.fechaRegreso}">`,'Si ya regresó. Déjalo vacío si sigue fuera de ruta.'):''}`,
@@ -1040,13 +1099,34 @@ function formCob(c,preset={}){
       const D=()=>form.fechaEntrega.value||t;
       const entrega=()=>findRvByName(form.entrega.value),recibe=()=>findRvByName(form.recibe.value);
       const esBaja=()=>!enCadena&&form.elements[ret?'motivoFin':'motivo'].value==='Baja';
+      // el titular al que le toca regresar a la ruta que se está entregando (si no es de un suplente ni de alguien de baja)
+      const titDe=()=>{const x=ret&&rvById(ret.entregaId);return x&&enLista(x)&&x.tipo!=='relevo'&&!deSup(ret)&&x.id!==ret.recibeId?x:null};
+      let libTocado=!isNew&&typeof c.libera==='boolean',motTocado=!isNew;
+      form.libera.checked=!isNew&&quedaLibre(c);
       // textos de ayuda según lo que está escrito
       const hints=()=>{
         const e=entrega(),r=recibe();
+        // un suplente normalmente solo cambia de ruta; un titular normalmente sale de vacaciones
+        if(isNew&&!ret&&e&&!motTocado){const v=e.tipo==='relevo'?'Cambio de ruta':'Vacaciones',x=[...form.elements.motivo].find(x=>x.value===v);if(x)x.checked=true}
+        const mot=form.elements.motivo.value;
+        // casilla: el suplente que recibe se queda con la ruta y pasa a titular
+        const dueno=ret?rvById(ret.entregaId):e,nomR=r?r.nombre:form.recibe.value.trim();
+        const verDef=isNew&&!!dueno&&dueno.tipo!=='relevo'&&!(ret&&deSup(ret))&&!!nomR&&(!r||(enLista(r)&&r.tipo==='relevo'));
+        $('#defbox',form).hidden=!verDef;if(!verDef)form.definitiva.checked=false;
+        $('#defbox span',form).textContent=`${nomR} se queda con esta ruta y pasa a ser titular`;
+        const def=form.definitiva.checked,sigue=dueno&&enLista(dueno)&&!(!ret&&mot==='Baja');
+        $('#h-def',form).textContent=def&&sigue?`${dueno.nombre} deja de ser titular de esta ruta y pasa a RV Suplente disponible.`:'';
+        // casilla: dejar libre a quien entrega
+        const verLib=!ret&&!enCadena&&!!e&&enLista(e)&&mot!=='Baja'&&!def;
+        $('#libbox',form).hidden=!verLib;
+        if(e){$('#libbox span',form).textContent=`Dejar libre a ${e.nombre} (aparece en RV disponibles)`;if(!libTocado)form.libera.checked=libreAuto(e.tipo,mot)}
+        const finSup=!!ret&&rvById(ret.recibeId)?.tipo==='relevo';
+        $$('#finbox [data-aus]',form).forEach(x=>x.hidden=!finSup);
+        if(!finSup&&AUSENCIAS.includes(form.elements.motivoFin.value))form.elements.motivoFin.value='';
         $('#h-ent',form).textContent=!isNew?'':e?(!enLista(e)&&!rutas.length?`${e.nombre} está en "Bajas y quitados" y no tiene ruta que entregar.`:`${e.tipo==='relevo'?'RV Suplente':'Titular'} · ${rvStatus(e,t).t}`):form.entrega.value.trim()?'Vendedor nuevo: se agregará a tus RV titulares.':'';
         const h=$('#h-rec',form);let x='',mal=false;
         if(r&&!enLista(r)&&!(!isNew&&r.id===c.recibeId)){x=`${r.nombre} está ${bajaDe(r.id)?'de baja':'en "Bajas y quitados"'}: ya no puede recibir ruta.`;mal=true}
-        else if(isNew&&r&&ret&&r.id===ret.entregaId)x='Es el titular de esta ruta: regresa a su ruta. Puedes cambiar quién recibe.';
+        else if(isNew&&r&&r.id===titDe()?.id)x='Es el titular de esta ruta: regresa a su ruta. Puedes cambiar quién recibe.';
         else if(isNew&&r){const l=cargoDe(r.id);
           x=l.length?`${r.nombre} ya tiene la ${l.map(rutaDeTxt).join(' y la ')}. Tendrá también esta.`:r.tipo!=='relevo'&&!fueraDe(r.id)?`${r.nombre} es titular en ruta. Tendrá la suya y también esta.`:''}
         else if(isNew&&form.recibe.value.trim())x='Vendedor nuevo: se agregará a tus RV suplentes.';
@@ -1061,8 +1141,9 @@ function formCob(c,preset={}){
         ret=cb;
         $('#motbox',form).hidden=!!ret||enCadena;$('#finbox',form).hidden=!ret;
         if(ret){
-          const tit=rvById(ret.entregaId);
-          if(libre(form.recibe))auto(form.recibe,enLista(tit)&&tit.id!==entId?tit.nombre:'');
+          // se propone al titular solo si está esperando regresar (no si se dejó libre)
+          const tit=titDe();
+          if(libre(form.recibe))auto(form.recibe,tit&&!quedaLibre(ret)?tit.nombre:'');
           if(libre(form.cupo))auto(form.cupo,ret.cupo);
           if(form.fechaEntrega.value<ret.fechaEntrega)form.fechaEntrega.value=t>=ret.fechaEntrega?t:ret.fechaEntrega;
         }else{
@@ -1076,7 +1157,7 @@ function formCob(c,preset={}){
         $$('input[name=ruta]',form).forEach(x=>x.addEventListener('change',()=>setRuta(rutas[+x.value])));
       };
       // si el RV ya entregó su ruta y no tiene otra, lo que sigue es que quien la tiene se la devuelva
-      const voltear=r=>{const f=r&&enLista(r)&&!cargoDe(r.id).length&&fueraDe(r.id);if(!f)return false;
+      const voltear=r=>{const f=r&&enLista(r)&&r.tipo!=='relevo'&&!cargoDe(r.id).length&&fueraDe(r.id);if(!f)return false;
         form.entrega.value=rvName(f.recibeId);if(libre(form.recibe))auto(form.recibe,r.nombre);setEntrega(rvById(f.recibeId),f);return true};
       const setEntrega=(r,cb)=>{
         entId=r?r.id:'';rutas=r?rutasDe(r.id):[];
@@ -1085,8 +1166,7 @@ function formCob(c,preset={}){
       };
       attachSuggest(form.recibe,()=>{const e=entrega();
         const l=recibeOptions(D(),e?[e.id]:[]);
-        const tt=ret&&rvById(ret.entregaId);
-        if(!tt||!enLista(tt)||tt.id===e?.id)return l;
+        const tt=titDe();if(!tt)return l;
         return [{n:tt.nombre,cod:tt.codigo,cupo:ret.cupo,g:'Titular de la ruta (regresa)',l:`${motivoTxt(ret)} · regresa a su ruta`},...l.filter(o=>o.n!==tt.nombre)]});
       if(isNew){
         attachSuggest(form.entrega,entregaOptions);
@@ -1095,7 +1175,9 @@ function formCob(c,preset={}){
       form.recibe.addEventListener('input',()=>{delete form.recibe.dataset.auto;if(isNew&&!form.entrega.value.trim()){const r=recibe();if(r)voltear(r)}hints()});
       form.cupo.addEventListener('input',()=>delete form.cupo.dataset.auto);
       form.fechaEntrega.addEventListener('change',refreshRec);
-      $$('input[name=motivo]',form).forEach(x=>x.addEventListener('change',()=>{$('#mot-det',form).hidden=form.elements.motivo.value!=='Otros';hints()}));
+      $$('input[name=motivo]',form).forEach(x=>x.addEventListener('change',()=>{$('#mot-det',form).hidden=form.elements.motivo.value!=='Otros';motTocado=true;hints()}));
+      form.libera.addEventListener('change',()=>{libTocado=true;form.libera.dataset.tocado=1});
+      form.definitiva.addEventListener('change',hints);
       $$('input[name=motivoFin]',form).forEach(x=>x.addEventListener('change',hints));
       if(isNew&&c.entregaId)setEntrega(rvById(c.entregaId),preset.cobId?S.coberturas.find(x=>x.id===preset.cobId):null);
       else{refreshRec();hints()}
@@ -1108,14 +1190,15 @@ function formCob(c,preset={}){
       if(r0&&!enLista(r0)&&(isNew||r0.id!==c.recibeId))return formErr(form,`${esc(r0.nombre)} está ${bajaDe(r0.id)?'de baja':'en "Bajas y quitados"'}: ya no puede recibir ruta. Si volvió a trabajar, agrégalo de nuevo desde Vendedores.`),false;
       const created=[];
       if(ret){
-        const tit=rvName(ret.entregaId),sale=rvName(ret.recibeId),baja=fd.motivoFin==='Baja';
+        const tit=rvName(ret.entregaId),sale=rvName(ret.recibeId),baja=fd.motivoFin==='Baja',tr=rvById(ret.entregaId);
         if(fd.fechaEntrega<ret.fechaEntrega)return formErr(form,`La fecha no puede ser antes del ${niceY(ret.fechaEntrega)} (cuando ${esc(sale)} recibió la ruta).`),false;
-        const fin={...ret,fechaRegreso:fd.fechaEntrega,motivoFin:baja?'Baja':'',regOrden:uid()},nota=baja?` · ${sale} queda de baja`:'';
-        if(r0&&r0.id===ret.entregaId){await persist('coberturas',{...fin,finMotivo:'regreso'},`${tit} regresó a su ruta${nota}`);return}
+        const fin={...ret,fechaRegreso:fd.fechaEntrega,motivoFin:fd.motivoFin||'',regOrden:uid()},nota=baja?` · ${sale} queda de baja`:rvById(ret.recibeId)?.tipo==='relevo'?(fd.motivoFin?` · ${sale}: ${fd.motivoFin}`:` · ${sale} queda libre`):'';
+        if(r0&&r0.id===ret.entregaId&&tr?.tipo!=='relevo'&&!deSup(ret)){await persist('coberturas',{...fin,finMotivo:'regreso'},`${tit} regresó a su ruta${nota}`);return}
         const nr=ensureRv(fd.recibe,'relevo',0,created);
         const nw={id:uid(),entregaId:ret.entregaId,recibeId:nr.id,cupo:num(fd.cupo)||ret.cupo,motivo:ret.motivo,motivoDetalle:ret.motivoDetalle||'',fechaEntrega:fd.fechaEntrega,regresoPrevisto:'',fechaRegreso:'',notas:'',finMotivo:'',origenId:ret.id};
+        if(fd.definitiva)asignarTitular(nw,nr,tr,created);
         if(created.length)await persist('rvs',created);
-        await persist('coberturas',[{...fin,finMotivo:'cambio'},nw],`${sale} entregó la ruta a ${nr.nombre}${nota}`);
+        await persist('coberturas',[{...fin,finMotivo:'cambio'},nw],`${sale} entregó la ruta a ${nr.nombre}${fd.definitiva?' (ahora es titular)':''}${nota}`);
         return;
       }
       if(e0&&!enLista(e0)&&(isNew?!rutas.includes(null):e0.id!==c.entregaId))return formErr(form,`${esc(e0.nombre)} está en "Bajas y quitados" y no tiene ruta que entregar.`),false;
@@ -1123,13 +1206,17 @@ function formCob(c,preset={}){
       const e=ensureRv(fd.entrega,'titular',fd.cupo,created),r=ensureRv(fd.recibe,'relevo',0,created);
       const mot=fd.motivo||'Vacaciones';
       const rec={...c,entregaId:e.id,recibeId:r.id,cupo:num(fd.cupo),motivo:mot,motivoDetalle:mot==='Otros'?(fd.motivoDetalle||'').trim():'',fechaEntrega:fd.fechaEntrega,fechaRegreso:isNew?'':(fd.fechaRegreso||'')};
+      // solo se guarda la casilla si el usuario la cambió; si no, aplica la regla (suplente libre, titular no)
+      if(form.libera.dataset.tocado)rec.libera=!!fd.libera;
+      if(isNew||e.id!==c.entregaId)rec.deSup=e.tipo==='relevo';
       if(!rec.fechaRegreso&&!isNew){rec.finMotivo='';rec.motivoFin=''}
       const cf=conflicts(rec);
       if(cf.length&&!await askConfirm(`<b>Revisa antes de guardar:</b><ul>${cf.map(x=>`<li>${x}</li>`).join('')}</ul>¿Guardar de todas formas?`,'Guardar igual'))return false;
       // actualizar cupo del titular
       if(rec.cupo&&e.cupo!==rec.cupo){const ee=created.find(x=>x.id===e.id)||{...e};ee.cupo=rec.cupo;if(!created.includes(ee))created.push(ee)}
+      if(fd.definitiva)asignarTitular(rec,r,created.find(x=>x.id===e.id)||e,created);
       if(created.length)await persist('rvs',created);
-      await persist('coberturas',rec,!isNew?'Cambios guardados':mot==='Baja'?`${e.nombre} queda de baja · ${r.nombre} tiene su ruta`:`${e.nombre} entrega su ruta a ${r.nombre} (${motivoTxt(rec)})`);
+      await persist('coberturas',rec,fd.definitiva?`${r.nombre} se queda con la ruta y ahora es titular`:!isNew?'Cambios guardados':mot==='Baja'?`${e.nombre} queda de baja · ${r.nombre} tiene su ruta`:`${e.nombre} entrega su ruta a ${r.nombre} (${motivoTxt(rec)})`);
     }});
 }function formRegreso(c){
   const t=today(),def=t>=c.fechaEntrega?t:c.fechaEntrega;
@@ -1431,9 +1518,23 @@ const ACT={
   'del-rv':async el=>{const r=byId('rvs',el.dataset.id),t=today();
      const carga=S.coberturas.filter(c=>c.recibeId===r.id&&(isActive(c,t)||cobStatus(c)==='programada')),f=fueraDe(r.id);
      if(carga.length)return askConfirm(`<b>${esc(r.nombre)}</b> tiene a su cargo la ${esc(carga.map(rutaDeTxt).join(' y la '))}. Registra primero a quién se la entrega.`,'Entendido');
-     if(await askConfirm(`¿Quitar a <b>${esc(r.nombre)}</b> de la lista de ${r.tipo==='relevo'?'RV suplentes':'RV titulares'}?${f?`<br><b>${esc(rvName(f.recibeId))}</b> se queda con su ruta.`:''}<br><span class="mut small">Ya no podrá recibir ruta. Su historial se conserva y lo puedes volver a agregar desde "Bajas y quitados".</span>`,'Quitar',true))persist('rvs',{...r,activo:false},`${r.nombre} quitado`)},  'toggle-tipo':el=>{const r=byId('rvs',el.dataset.id),nt=r.tipo==='relevo'?'titular':'relevo';persist('rvs',{...r,tipo:nt},`${r.nombre} ahora es ${nt==='relevo'?'RV Suplente':'RV titular'}`)},
+     if(await askConfirm(`¿Quitar a <b>${esc(r.nombre)}</b> de la lista de ${r.tipo==='relevo'?'RV suplentes':'RV titulares'}?${f?`<br><b>${esc(rvName(f.recibeId))}</b> se queda con su ruta.`:''}<br><span class="mut small">Ya no podrá recibir ruta. Su historial se conserva y lo puedes volver a agregar desde "Bajas y quitados".</span>`,'Quitar',true))persist('rvs',{...r,activo:false},`${r.nombre} quitado`)},  'dejar-libre':async el=>{const c=byId('coberturas',el.dataset.id),n=rvName(el.dataset.rv);if(!c)return;
+     const suya=c.entregaId===el.dataset.rv&&!(c.recibeId===el.dataset.rv);
+     if(await askConfirm(`¿Dejar libre a <b>${esc(n)}</b>?<br><span class="mut small">Aparecerá en RV disponibles para asignarle una ruta.</span>`,'Dejar libre'))
+       persist('coberturas',suya?{...c,libera:true}:{...c,motivoFin:''},`${n} queda libre`)},
+  'undo-asig':async el=>{const c=byId('coberturas',el.dataset.id),r=byId('rvs',c.recibeId),x=c.asigTit&&byId('rvs',c.asigTit);
+     if(fueraDe(r.id))return askConfirm(`<b>${esc(r.nombre)}</b> ya entregó esta ruta a otro vendedor. Elimina primero ese cambio.`,'Entendido');
+     if(!await askConfirm(`¿Deshacer? <b>${esc(r.nombre)}</b> volverá a ser RV Suplente y la ruta quedará como cambio vigente.${x?`<br><b>${esc(x.nombre)}</b> volverá a ser titular.`:''}`,'Deshacer'))return;
+     await persist('rvs',[{...r,tipo:'relevo'},...(x?[{...x,tipo:'titular'}]:[])]);
+     await persist('coberturas',{...c,fechaRegreso:'',finMotivo:'',asigTit:''},'Asignación deshecha')},
+  'toggle-tipo':async el=>{const r=byId('rvs',el.dataset.id),nt=r.tipo==='relevo'?'titular':'relevo';
+     // si es suplente y tiene la ruta de alguien que ya no está, puede quedarse con ella como titular
+     const l=cargoDe(r.id),q=l.length===1&&nt==='titular'&&!enLista(rvById(l[0].entregaId))?l[0]:null;
+     if(q){if(!await askConfirm(`<b>${esc(r.nombre)}</b> tiene la ${esc(rutaDeTxt(q))}. ¿Se queda con esa ruta como titular?<br><span class="mut small">Capital: ${money(q.cupo)}. Dejará de aparecer en cambios vigentes.</span>`,'Sí, es titular'))return;
+       const c={...q},ch=[];asignarTitular(c,r,null,ch);await persist('rvs',ch);return persist('coberturas',c,`${r.nombre} ahora es titular de la ruta`)}
+     persist('rvs',{...r,tipo:nt},`${r.nombre} ahora es ${nt==='relevo'?'RV Suplente':'RV titular'}`)},
   oficial:()=>loadOficial(true),
-  'restore-rv':el=>{const r=byId('rvs',el.dataset.id);persist('rvs',{...r,activo:true,reingreso:bajas().get(r.id)?.c.id||''},`${r.nombre} agregado de nuevo`)},
+  'restore-rv':el=>{const r=byId('rvs',el.dataset.id);const u=S.coberturas.filter(c=>c.entregaId===r.id).sort(sortBy(c=>c.fechaEntrega+c.id)).pop();persist('rvs',{...r,activo:true,tipo:u&&u.finMotivo==='asignada'?'relevo':r.tipo,reingreso:bajas().get(r.id)?.c.id||''},`${r.nombre} agregado de nuevo`)},
   'purge-rv':async el=>{const r=byId('rvs',el.dataset.id);const used=S.coberturas.some(c=>c.entregaId===r.id||c.recibeId===r.id)||S.pedidos.some(p=>p.rvId===r.id);
      if(used)return askConfirm(`<b>${esc(r.nombre)}</b> tiene historial de cambios de ruta o pedidos, por eso no se puede eliminar definitivamente. Queda en "Quitados".`,'Entendido');
      if(await askConfirm(`¿Eliminar definitivamente a <b>${esc(r.nombre)}</b>?`,'Eliminar',true))removeRecs('rvs',r.id,'Vendedor eliminado')},
