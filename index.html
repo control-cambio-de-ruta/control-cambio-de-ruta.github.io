@@ -152,7 +152,6 @@ table.tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:14px}
 .chip .tipo{color:var(--mut);font-weight:500;font-size:11.5px}
 .fuera3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px}
 .fuera3 h3{margin:0 0 6px;font-size:13.5px;font-weight:700;color:var(--p)} .fuera3 h3 small{color:var(--mut);font-weight:500}
-.fuera3 .fl{max-height:236px;overflow-y:auto;scrollbar-width:thin}
 .fuera3 .fr{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 0;border-top:1px solid var(--ln)}
 .fuera3 .fr b{display:block;font-weight:600;line-height:1.25} .fuera3 .fr small{color:var(--mut);font-size:12px}
 @media (max-width:1100px){.fuera3{grid-template-columns:1fr;gap:16px}}
@@ -823,7 +822,6 @@ function vPanel(){
   const D=today();
   if(!S.rvs.length&&!S.coberturas.length)return onboarding();
   const cov=coverageOn(D),libres=sinRuta(D),peds=pedidosOn(D),cams=cambiosOn(D);
-  const fuera=fueraDeRuta(D),deBaja=S.rvs.filter(r=>bajaDe(r.id)).map(r=>({r,desde:bajaDe(r.id).fecha})).sort((a,b)=>b.desde.localeCompare(a.desde));
   const pVenc=[];
   return `
   <section class="hero">
@@ -857,11 +855,6 @@ function vPanel(){
     </div>
   </div>
 
-  <div class="card" id="fuera">
-    <div class="ch"><h2><span class="bub c-or">${I('palm')}</span>RV fuera de ruta <small>· ${fuera.length+deBaja.length}</small></h2></div>
-    <div class="cb fuera3">${[['Vacaciones',fuera.filter(x=>x.motivo==='Vacaciones')],['Otros motivos',fuera.filter(x=>x.motivo!=='Vacaciones')],['De baja',deBaja]].map(([t,l],i)=>`<section><h3>${t} <small>· ${l.length}</small></h3>${l.length?`<div class="fl">${l.map(x=>`<div class="fr"><div><b>${esc(x.r.nombre)}</b><small>${tipoTxt(x.r)}${i===1?' · '+esc(x.motivo):''} · desde ${niceY(x.desde)}</small></div>${i<2?`<button class="btn sm" data-act="dejar-libre" data-id="${x.id}" data-rv="${x.r.id}" title="Pasarlo a RV disponibles">${x.sup?'Ya regresó':'Dejar libre'}</button>`:''}</div>`).join('')}</div>`:'<p class="mut small" style="margin:6px 0">Nadie por ahora.</p>'}</section>`).join('')}</div>
-  </div>
-
   <div class="card" id="cams">
     <div class="ch"><h2><span class="bub c-bl">${I('swap')}</span>Movimientos del día <small>${cams.length?'· '+cams.length:'· ninguno'}</small></h2>
       ${cams.length?`<button class="btn sm" data-act="copy-cams">${I('copy',16)}Copiar</button>`:''}</div>
@@ -891,14 +884,21 @@ function cobFiltered(){
     return true}).reverse();
 }
 function vCob(){
-  const all=movimientos(),cnt=k=>all.filter(m=>{const cls=movStatus(m)[2];return k==='vigentes'?cls==='act':k==='finalizados'?cls==='fin':true}).length;
+  const all=movimientos(),cnt=k=>k==='fuera'?fueraDeRuta(today()).length+listaBajas().length:all.filter(m=>{const cls=movStatus(m)[2];return k==='vigentes'?cls==='act':k==='finalizados'?cls==='fin':true}).length;
   return `<div class="ph"><div><h1>Cambios de ruta</h1><p>Historial de todos los cambios: quién entrega, quién recibe, el cupo y la fecha. En azul los vigentes, en verde los que ya terminaron.</p></div>
     <div class="row"><button class="btn primary" data-act="new-cob">${I('plus',18)}Registrar cambio de ruta</button></div></div>
-  <div class="toolbar"><div class="fchips">${[['todos','Todos'],['vigentes','Vigentes'],['finalizados','Finalizados']].map(([k,l])=>`<button class="fchip ${UI.cobF===k?'on':''}" data-act="cobF" data-f="${k}">${l}<i>${cnt(k)}</i></button>`).join('')}</div>
+  <div class="toolbar"><div class="fchips">${[['todos','Todos'],['vigentes','Vigentes'],['finalizados','Finalizados'],['fuera','Fuera de ruta']].map(([k,l])=>`<button class="fchip ${UI.cobF===k?'on':''}" data-act="cobF" data-f="${k}">${l}<i>${cnt(k)}</i></button>`).join('')}</div>
   <label class="search">${I('search',18)}<input placeholder="Buscar vendedor o código…" value="${esc(UI.q.cob)}" data-search="cob"></label></div>
   <div class="card"><div id="list">${cobList()}</div></div>`;
 }
+// pestaña "Fuera de ruta": quiénes están de vacaciones, fuera por otro motivo o de baja
+const listaBajas=()=>S.rvs.filter(r=>bajaDe(r.id)).map(r=>({r,desde:bajaDe(r.id).fecha})).sort((a,b)=>b.desde.localeCompare(a.desde));
+function fueraList(){
+  const q=normName(UI.q.cob),ok=x=>!q||normName(x.r.nombre+' '+x.r.codigo).includes(q),fuera=fueraDeRuta(today()).filter(ok),deBaja=listaBajas().filter(ok);
+  return `<div class="cb fuera3" id="fuera">${[['Vacaciones',fuera.filter(x=>x.motivo==='Vacaciones')],['Otros motivos',fuera.filter(x=>x.motivo!=='Vacaciones')],['De baja',deBaja]].map(([t,l],i)=>`<section><h3>${t} <small>· ${l.length}</small></h3>${l.length?`<div class="fl">${l.map(x=>`<div class="fr"><div><b>${esc(x.r.nombre)}</b><small>${tipoTxt(x.r)}${i===1?' · '+esc(x.motivo):''} · desde ${niceY(x.desde)}</small></div>${i<2?`<button class="btn sm" data-act="dejar-libre" data-id="${x.id}" data-rv="${x.r.id}" title="Pasarlo a RV disponibles">${x.sup?'Ya regresó':'Dejar libre'}</button>`:''}</div>`).join('')}</div>`:'<p class="mut small" style="margin:6px 0">Nadie por ahora.</p>'}</section>`).join('')}</div>`;
+}
 function cobList(){
+  if(UI.cobF==='fuera')return fueraList();
   const l=cobFiltered();
   if(!l.length)return empty('No hay cambios de ruta en esta vista.','route','c-bl');
   return `<div class="tw"><table class="tbl hist"><thead><tr><th>RV entrega</th><th></th><th>RV recibe</th><th class="r">Cupo autorizado</th><th>Fecha de cambio</th><th>Movimiento</th><th>Estado</th><th></th></tr></thead><tbody>
